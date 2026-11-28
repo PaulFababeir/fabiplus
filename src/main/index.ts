@@ -57,6 +57,7 @@ import {
   setWatchProgress
 } from './services/profiles.js';
 import { normalisePicks } from './services/profile-picks.js';
+import { normaliseShowProgress } from './services/show-progress.js';
 import { toRendererConfig } from './services/renderer-config.js';
 import { rescanSubtitles, scanLibrary } from './services/scanner.js';
 import { findSubtitles, fetchSubtitle } from './services/subtitles/subtitlecat.js';
@@ -682,16 +683,21 @@ function registerIpc(): void {
 
     /*
      * The one place both a profile and the catalog are in hand, which is what
-     * converting a legacy index pick into a stable path needs — a schema
-     * migration only ever sees the profile.
+     * both conversions need — a schema migration only ever sees the profile.
+     * `normalisePicks` turns legacy index picks into stable paths;
+     * `normaliseShowProgress` moves progress filed under a show onto the
+     * episode it was about.
      *
      * Runs on activation rather than at startup so it covers every profile as
-     * it is switched to, and writes only when something actually changed, so a
-     * profile already on paths is never rewritten. An empty catalog is a no-op
-     * inside `normalisePicks`; the next launch with a real one finishes it.
+     * it is switched to, and writes once at most, only when either changed
+     * something, so a profile already converted is never rewritten. Both are
+     * no-ops against an empty catalog; the next launch with a real one finishes
+     * the job.
      */
-    const normalised = normalisePicks(state, (await loadLibrary()).items);
-    if (!normalised) return state;
+    const items = (await loadLibrary()).items;
+    const withPicks = normalisePicks(state, items) ?? state;
+    const normalised = normaliseShowProgress(withPicks, items) ?? withPicks;
+    if (normalised === state) return state;
 
     await saveProfileState(normalised);
     return normalised;
