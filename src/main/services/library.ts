@@ -58,16 +58,14 @@ export async function loadLibraryForDisplay(): Promise<LibraryCatalog> {
 /**
  * Writes the catalog, then reads it back and checks it stuck.
  *
- * The read-back is not paranoia about `writeJsonAtomic`. A catalog has been
- * observed reverting to its previous contents *after* a successful enrichment
- * — `library.backup.json` held 87 enriched films while `library.json` still
- * held the 79 it had beforehand — with nothing in this app able to explain it.
- * Whatever is doing that, the failure was silent: the run reported success and
- * the work was gone.
+ * Added to catch a catalog that appeared to revert after enrichment. That
+ * turned out to be an observation problem, not a write problem: the reverts
+ * were only ever seen from Claude Code's tools, which Windows serves a private,
+ * stale copy of `%APPDATA%` because the Claude desktop app is an MSIX package
+ * (see CLAUDE.md). This check never fired — in hindsight, evidence in itself.
  *
- * This cannot prevent a revert that happens later, but it turns "the catalog
- * quietly went backwards" into an error the caller can surface, which is the
- * difference between a mystery and a bug report.
+ * It stays because it costs one read, and if a write ever genuinely fails to
+ * stick it turns a silently lost run into an error the caller can surface.
  */
 export async function saveLibrary(catalog: LibraryCatalog): Promise<void> {
   await writeJsonAtomic(libraryPath(), catalog);

@@ -11,7 +11,7 @@ everything it returns is cached to disk so the app runs with the network off.
 npm run dev          # electron-vite dev, HMR on the renderer
 npm start            # run the production build
 npm run build        # tsc --build && electron-vite build
-npm test             # 327 tests, node:test via tsx
+npm test             # 346 tests, node:test via tsx
 npm run typecheck    # tsc --build — see below, --noEmit checks nothing here
 npm run preflight    # pre-push gate: every check below, one table, exit 1 = don't push
 npm run scan:report  # print the parse table for every folder, no network
@@ -27,7 +27,7 @@ under `src/main/` or `src/preload/` restarts the app; renderer edits hot-reload.
 
 ```
 src/main/          Electron main. Scanner, TMDB provider, matcher, stores.
-                   All 327 tests live here or in shared.
+                   All 346 tests live here or in shared.
 src/preload/       The entire renderer API surface (contextBridge).
 src/renderer/      React UI. No Node access.
 src/shared/        Types, constants, and pure logic both processes need.
@@ -214,6 +214,11 @@ release may not touch any schema; a patch release might bump one.
 | `config.json` | Roots, TMDB key, prefs | Yes |
 | `cache/images/` | Posters, backdrops, episode stills | Yes |
 | `cache/avatars/` | Profile pictures, copied in | **No** |
+
+**Read from a Claude tool, these files may not be what the app sees.** The
+Claude desktop app is an MSIX package, and Windows serves its processes a
+private copy of anything they ever wrote under `%APPDATA%` — see "Solved:
+there was never a revert" at the end of this file before trusting any of it.
 
 The split is deliberate: a corrupt catalog or a full rescan must never be able
 to touch watch history. Every write goes through `writeJsonAtomic` (temp file +
@@ -511,6 +516,18 @@ straightforward `new Map(items.map(i => [i.id, i]))` looks equivalent and
 silently drops every part-watched episode from the deck — which is exactly how
 it behaved before. The card has to name the episode too, or a show with forty of
 them says nothing about which one it is offering.
+
+**A show's play button names an episode.** The grid's and the sidebar's poster
+buttons go through `playTarget`, which for a show asks `episodeToPlay`: the most
+recently watched episode if it is unfinished, otherwise the one after it,
+otherwise the first. Until 0.3.7 the grid passed the show's own id; the player
+fell back to `LibraryItem.video` — the first episode, standing in for the show —
+and played it as a film, with no episode drawer, no next-episode, and progress
+filed under the show. `normaliseShowProgress` moves any such entry onto the
+stand-in episode, matched by path, the first time a profile loads, and
+`continueWatching` resolves an unmoved one the same way so its card opens the
+series player. Anything new that starts playback must go through `playTarget`
+or pass an episode itself.
 
 **The last profile cannot be deleted, and the store is what enforces it.**
 `deleteProfile` throws `LastProfileError`; the hidden button in `ProfileMenu` is
@@ -842,7 +859,8 @@ and manual re-match, profiles (create, switch, rename, image avatar, delete),
 poster and backdrop pickers whose picks survive a refetch, Continue Watching for
 films and episodes alike with a right-click to mark watched or remove the entry,
 the series episode list with stills, per-episode resume and a per-episode
-synopsis accordion, next-episode autoplay, the player (seek, external and
+synopsis accordion, a show's poster play button that resumes the right episode,
+next-episode autoplay, the player (seek, external and
 embedded subtitles with `V` cycling, hover scrub preview, ±10s, speed,
 brightness, on-demand audio conversion, subtitle search and download), the
 player's cast panel and episode drawer, a quick check for new films in the top
@@ -860,13 +878,6 @@ confirm on the irreversible actions, "/" to search, acrylic translucency.
   so only the first file of a session ever waits. The container and the video
   codec are *not* the problem; Matroska and HEVC were both measured playing
   natively, and `audio-support.ts` is where that is recorded.
-- **The grid plays a show by the show's own id.** `MovieGrid`'s play button
-  passes `item.id` for anything it is handed, and for a series that resolves to
-  `LibraryItem.video` — a stand-in for the first episode — with progress stored
-  against the show rather than the episode. The episode list never sees it, so
-  the same file can be half-watched in two places at once. `continueWatching`
-  still resolves those ids so existing entries are not orphaned; the fix is for
-  a show's card to open the sidebar instead of playing.
 - **`lib/selectors.ts` has no tests** despite load-bearing null handling, and
   `backdropFor` has now joined `posterFor` there. The pick *resolution* those two
   depend on is covered — `pickedIndex` lives in `shared/artwork-pick.ts` precisely
@@ -884,39 +895,35 @@ confirm on the irreversible actions, "/" to search, acrylic translucency.
   30 MB animation is kept whole where a still would be shrunk to a few tens of
   KB. Same for any format `nativeImage` cannot decode.
 
-**Unresolved — and now reproduced.** `library.json` reverts to its pre-run
-contents after a successful enrichment, while `library.backup.json` keeps the
-correct data. Seen again on 2026-08-09: the backup held 87 enriched films at
-1,860,167 bytes while `library.json` was back to the 79 it had beforehand.
+**Solved: there was never a revert.** From August to November this file
+recorded `library.json` and `profiles.json` "reverting" to August copies after
+the app had written them: a backup newer than the catalog it was copied from, a
+profile missing from the list while its watch history kept growing. None of it
+happened to the app. Every one of those observations was made through Claude
+Code's tools, and the Claude desktop app is an MSIX package. Windows redirects
+writes that a packaged app — and every process it starts — makes under
+`%APPDATA%` into `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\`,
+and from then on serves that private copy back to those processes in place of
+the real file. In early August something run from inside Claude wrote
+`library.json`, `profiles.json` and a few more, so every later read from a
+Claude tool saw those August copies, while files it had never written — the
+backup, the per-profile state, the image cache — read through to the real,
+current ones. Disabling the tool sandbox changes nothing; it is the package,
+not the sandbox. The earlier theories — OneDrive, copied timestamps, something
+restoring whole files — were all wrong.
 
-Two earlier assumptions were wrong and should not be repeated:
+What follows:
 
-- **OneDrive is not the actor.** It runs on this machine, but `%APPDATA%\Roaming`
-  is not redirected into it — only Camera Roll is.
-- **The mtime evidence proves less than it looks.** `backupLibrary` uses
-  `copyFile`, and Windows `CopyFileW` carries the source timestamps across, so a
-  recovery done that way leaves `library.json` stamped older than its contents.
-  "Reverted with its original mtime" is what a restore-from-backup looks like.
+- **Do not diagnose this app's data from a Claude tool.** Anything a Claude
+  session reads under `%APPDATA%\movie-app` may be a stale private copy, and
+  anything it writes there lands in that copy, not where the app looks. Check
+  data in the app itself, or from a terminal opened outside Claude.
+- **Do not run the app from Claude's terminal panel.** That Electron is a child
+  of the package too, so it reads and writes the private copy — a second
+  library and profile list that silently diverge from the real ones.
+- **Nothing "restored" from a Claude session ever reached the real folder.**
+  The August catalog restore changed only the private copy.
 
-**Seen again on 2026-10-30, and it is not only the catalog.** `library.json`
-held the 2026-08-09 contents with the 2026-08-09 timestamp — byte for byte the
-1,860,167-byte file from that recovery — while `library.backup.json` held
-2,864,051 bytes written the previous evening. `profiles.json` had gone the same
-way: back to its 2026-08-01 contents and timestamp, listing one profile, while
-the profile actually in use — its state file written the night before, already
-on schema 3, so loaded from that list by a build released after 2026-09-01 —
-was no longer in it. A file the app rewrites gets a current timestamp; contents
-and timestamps rolling back together means something outside the app is
-restoring older copies of whole files. Windows Defender and OneDrive were the
-only security or sync software running.
-
-What is solid: `backupLibrary` copies `library.json`, so a backup holding data
-the catalog does not means the catalog held it at that moment and lost it after.
-A watcher polling every 10s across a whole refetch never caught `library.json`
-holding the enriched content, so either the revert is faster than that or the
-backup came from something the catalog never was. Both are still open.
-
-`saveLibrary` now reads back what it wrote and throws on a mismatch, so the next
-occurrence surfaces as an error instead of a silently discarded run. If enriched
-metadata vanishes, restore from `library.backup.json` — it has been correct every
-time — and suspect the environment before the code.
+`saveLibrary` still reads back what it wrote and throws on a mismatch. It was
+added to catch the phantom revert and never fired; it costs one read and stays
+as a guard against a real one.
