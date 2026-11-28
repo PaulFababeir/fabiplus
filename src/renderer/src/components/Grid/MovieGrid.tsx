@@ -4,7 +4,7 @@ import { toMovieUrl } from '@shared/media-url';
 import { progressOf } from '@shared/continue-watching';
 import type { LibraryItem, ProfileState } from '@shared/types';
 import { AUTO_ACCEPT } from '@shared/constants';
-import { displayTitle, displayYear, posterFor } from '@renderer/lib/selectors';
+import { displayTitle, displayYear, playTarget, posterFor } from '@renderer/lib/selectors';
 import { useUi } from '@renderer/state/useUi';
 import { Icon } from '@renderer/components/ui/Icon';
 import styles from './MovieGrid.module.css';
@@ -82,7 +82,11 @@ export function MovieGrid({ items, profileState }: MovieGridProps): React.JSX.El
                     aria-label={`Play ${displayTitle(item)}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      play(item.id);
+                      // A show plays the episode it should resume, in the series
+                      // player. One with nothing to play opens its sidebar.
+                      const target = playTarget(item, profileState);
+                      if (target) play(target.id, target.episodeId);
+                      else select(item.id);
                     }}
                   >
                     <Icon name="play" size={20} />

@@ -192,10 +192,25 @@ describe('continueWatching with shows', () => {
   });
 
   /**
-   * The grid's play button passes the show's own id for anything it is given,
-   * so entries predating the episode list are keyed that way and must survive.
+   * Before 0.3.7 the grid's play button passed the show's own id, so older
+   * entries are keyed that way. They must survive, and they must resolve to
+   * the episode they were recorded against: a card with no episode reopens the
+   * film player.
    */
-  it('still resolves a show played by its own id', () => {
+  it('resolves a show played by its own id to its stand-in episode', () => {
+    const standingIn: LibraryItem = {
+      ...show,
+      video: { path: 'D:/Series/Sherlock/S01/ep1.mkv', size: 1, ext: 'mkv' }
+    };
+    const result = continueWatching(
+      { sherlock: watch('sherlock', 0.4, '2026-01-01T00:00:00.000Z') },
+      [standingIn]
+    );
+    assert.equal(result[0]?.item.id, 'sherlock');
+    assert.equal(result[0]?.episode?.id, 'ep1');
+  });
+
+  it('still lists a show-level entry whose stand-in matches no episode', () => {
     const result = continueWatching(
       { sherlock: watch('sherlock', 0.4, '2026-01-01T00:00:00.000Z') },
       [show]

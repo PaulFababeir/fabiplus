@@ -8,6 +8,7 @@ import {
   backdropFor,
   displayTitle,
   displayYear,
+  playTarget,
   posterFor,
   runtimeLabel
 } from '@renderer/lib/selectors';
@@ -90,6 +91,7 @@ export function Sidebar({ item, profileState }: SidebarProps): React.JSX.Element
   if (!item || !sidebarOpen) return null;
 
   const poster = posterFor(item, profileState);
+  const target = playTarget(item, profileState);
   const posters = item.metadata?.posters ?? [];
   // The pickers highlight by position, so the stored pick is resolved here.
   const chosenIndex = pickedIndex(posters, profileState?.posterChoice[item.id]);
@@ -133,18 +135,18 @@ export function Sidebar({ item, profileState }: SidebarProps): React.JSX.Element
               {poster && <img className={styles.posterImage} src={toMovieUrl(poster)} alt="" />}
 
               {/*
-                Films only. A show's play button would start `LibraryItem.video`
-                — a stand-in for the first episode — and store progress against
-                the show rather than the episode, so the same file could end up
-                half-watched in two places. The WATCH tab is how a show is
-                played, and it already exists.
+                Shows too, now. It used to be films only, because a show's button
+                would have started `LibraryItem.video` — a stand-in for the first
+                episode — in the film player, with progress filed under the show.
+                `playTarget` picks the episode to resume instead, the same one
+                the grid's button picks, and it opens in the series player.
               */}
-              {item.kind === 'movie' && (
+              {target && (
                 <button
                   type="button"
                   className={styles.posterPlay}
                   aria-label={`Play ${displayTitle(item)}`}
-                  onClick={() => play(item.id)}
+                  onClick={() => play(target.id, target.episodeId)}
                 >
                   <Icon name="play" size={22} />
                 </button>

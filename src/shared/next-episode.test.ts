@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { Episode, LibraryItem, Season } from './types.js';
-import { nextEpisode } from './next-episode.js';
+import type { Episode, LibraryItem, Season, WatchEntry } from './types.js';
+import { episodeToPlay, nextEpisode } from './next-episode.js';
 
 function episode(id: string, number: number | null): Episode {
   return {
@@ -85,5 +85,62 @@ describe('nextEpisode', () => {
 
   it('returns null for a film', () => {
     assert.equal(nextEpisode({ ...show([]), kind: 'movie', seasons: null }, 'anything'), null);
+  });
+});
+
+describe('episodeToPlay', () => {
+  function seen(id: string, day: number, finished: boolean): WatchEntry {
+    return {
+      movieId: id,
+      positionSec: finished ? 5280 : 1200,
+      durationSec: 5280,
+      updatedAt: `2026-01-${String(day).padStart(2, '0')}T00:00:00.000Z`,
+      finished
+    };
+  }
+
+  it('starts at the first episode when nothing has been watched', () => {
+    assert.equal(episodeToPlay(show([s1, s2]), {})?.id, 's1e1');
+  });
+
+  it('resumes the episode left part-way through', () => {
+    const watch = { s1e2: seen('s1e2', 3, false) };
+    assert.equal(episodeToPlay(show([s1, s2]), watch)?.id, 's1e2');
+  });
+
+  it('moves on to the next episode after a finished one', () => {
+    const watch = { s1e1: seen('s1e1', 3, true) };
+    assert.equal(episodeToPlay(show([s1, s2]), watch)?.id, 's1e2');
+  });
+
+  it('rolls over into the next season', () => {
+    const watch = { s1e2: seen('s1e2', 3, true) };
+    assert.equal(episodeToPlay(show([s1, s2]), watch)?.id, 's2e1');
+  });
+
+  /** The most recent episode decides, not the earliest unfinished one. */
+  it('follows the most recently watched episode, not the first unfinished', () => {
+    const watch = { s1e1: seen('s1e1', 1, false), s2e1: seen('s2e1', 9, false) };
+    assert.equal(episodeToPlay(show([s1, s2]), watch)?.id, 's2e1');
+  });
+
+  it('goes back to the start once the last episode is finished', () => {
+    const watch = { s2e1: seen('s2e1', 3, true) };
+    assert.equal(episodeToPlay(show([s1, s2]), watch)?.id, 's1e1');
+  });
+
+  /** A special has no "next" — see nextEpisode — so finishing one starts over. */
+  it('starts over after finishing a special rather than guessing', () => {
+    const watch = { pilot: seen('pilot', 3, true) };
+    assert.equal(episodeToPlay(show([s1, s2, pilot]), watch)?.id, 's1e1');
+  });
+
+  it('ignores progress that belongs to some other show', () => {
+    const watch = { elsewhere: seen('elsewhere', 9, false) };
+    assert.equal(episodeToPlay(show([s1, s2]), watch)?.id, 's1e1');
+  });
+
+  it('is null for a show with no episodes', () => {
+    assert.equal(episodeToPlay(show([]), {}), null);
   });
 });

@@ -44,12 +44,17 @@ export function isResumable(entry: WatchEntry): boolean {
 /**
  * Every id progress can be stored against, mapped to what it refers to.
  *
- * A show contributes one id per episode *and* its own. Playing an episode from
- * the sidebar stores progress against the episode, but the grid's play button
- * passes the show's id for anything it is given, and those entries predate the
- * episode list — dropping them here would empty the deck for anyone who had
- * started a show that way. Ids are hashes of paths — a folder's for an item, a
- * file's for an episode — so the two can never collide.
+ * A show contributes one id per episode *and* its own. Progress is filed under
+ * the episode, but until 0.3.7 the grid's play button started a show by its own
+ * id, and those entries still exist wherever `normaliseShowProgress` has not
+ * yet moved them — a show on a drive that was unplugged at the time, say.
+ * Dropping them would empty the deck for anyone who started a show that way.
+ *
+ * Such an entry resolves to the show's stand-in episode, matched by path,
+ * because that is the file it was recorded against — and because a card with
+ * no episode reopens the film player, which is the bug 0.3.7 fixed. Ids are
+ * hashes of paths — a folder's for an item, a file's for an episode — so the
+ * two can never collide.
  */
 function resolvable(
   items: LibraryItem[]
@@ -57,10 +62,10 @@ function resolvable(
   const byId = new Map<string, { item: LibraryItem; episode: Episode | null }>();
 
   for (const item of items) {
-    byId.set(item.id, { item, episode: null });
-    for (const season of item.seasons ?? []) {
-      for (const episode of season.episodes) byId.set(episode.id, { item, episode });
-    }
+    const episodes = (item.seasons ?? []).flatMap((season) => season.episodes);
+    const standIn = episodes.find((episode) => episode.video.path === item.video.path) ?? null;
+    byId.set(item.id, { item, episode: standIn });
+    for (const episode of episodes) byId.set(episode.id, { item, episode });
   }
 
   return byId;

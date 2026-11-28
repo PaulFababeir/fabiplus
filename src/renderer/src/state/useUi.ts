@@ -112,7 +112,8 @@ export const useUi = create<UiStore>((set) => ({
       playingId: id,
       playingEpisodeId: episodeId ?? null,
       selectedId: id,
-      // An episode is chosen from the sidebar, so leave it open to pick another.
+      // Leave a show's sidebar open, so stopping lands on its episode list —
+      // whether the episode was picked there or by a poster's play button.
       sidebarOpen: episodeId !== undefined,
       playback: IDLE_PLAYBACK
     }),

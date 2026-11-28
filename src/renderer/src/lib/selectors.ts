@@ -1,4 +1,5 @@
 import { pickedIndex } from '@shared/artwork-pick';
+import { episodeToPlay } from '@shared/next-episode';
 import type { KindFilter, LibraryItem, ProfileState, SortKey } from '@shared/types';
 
 /** Derived views over the catalog. Pure, so they stay cheap to memoize. */
@@ -9,6 +10,23 @@ export function displayTitle(item: LibraryItem): string {
 
 export function displayYear(item: LibraryItem): number | null {
   return item.metadata?.year ?? item.parsed.year;
+}
+
+/**
+ * What a poster's play button starts: a film plays itself; a show plays the
+ * episode `episodeToPlay` picks, so it opens in the series player — episode
+ * drawer, next-episode, progress kept per episode — rather than as a film.
+ *
+ * Shared by the grid and the sidebar so the two can never disagree about which
+ * episode a show resumes. Null only for a show with no episodes.
+ */
+export function playTarget(
+  item: LibraryItem,
+  state: ProfileState | null
+): { id: string; episodeId: string | undefined } | null {
+  if (item.kind !== 'series') return { id: item.id, episodeId: undefined };
+  const episode = episodeToPlay(item, state?.watch ?? {});
+  return episode ? { id: item.id, episodeId: episode.id } : null;
 }
 
 /** The poster this profile picked, falling back to the provider's best. */
