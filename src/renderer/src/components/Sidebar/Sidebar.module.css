@@ -118,6 +118,54 @@
 
 /* --- Panel ---------------------------------------------------------------- */
 
+/*
+ * The panel's place in the layout, animated open and shut by its width. The
+ * panel is pinned to its right edge and overflows to the left while the slot
+ * is narrower than it, so a growing slot reads as the panel sliding in from
+ * the right rather than unrolling from its left side.
+ */
+.slot {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  height: 100%;
+  overflow: hidden;
+}
+
+/*
+ * Wraps one film's details so they can fade as a unit. A flex column that
+ * grows, so `.footer`'s `margin-top: auto` still pins it to the bottom of a
+ * short panel.
+ *
+ * Leaving fades out quickly and, once invisible, drops a few pixels — the
+ * zero-length transform transition is delayed until the fade has finished —
+ * so the next film rises into place as it fades in rather than appearing.
+ */
+.content {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  transition:
+    opacity 280ms var(--ease-out),
+    transform 380ms var(--ease-out);
+}
+
+.content[data-leaving='true'] {
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 120ms ease-in,
+    transform 0s 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content,
+  .content[data-leaving='true'] {
+    transform: none;
+    transition: opacity 120ms linear;
+  }
+}
+
 .panel {
   position: relative;
   z-index: 10;
@@ -583,6 +631,45 @@
  * green would be a second accent fighting the matcha one everywhere else, and
  * the point is that it reads as part of this app that happens to link out.
  */
+/* The footer's buttons, side by side, wrapping if the panel is narrow. */
+.footerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/*
+ * The Letterboxd button's shape at a quieter weight: it is a utility, and
+ * the accent belongs to the one action that leaves the app.
+ */
+.revealButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 10%);
+  color: rgb(255 255 255 / 88%);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    background 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+
+.revealButton:hover {
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+}
+
+.revealButton[data-missing='true'] {
+  color: rgb(255 180 160);
+}
+
 .letterboxd {
   display: inline-flex;
   align-items: center;

@@ -19,7 +19,9 @@
    * `right` and not a transform, because motion owns transform for the enter
    * and exit — the two would fight and the slide would stutter.
    */
-  transition: right 320ms var(--ease-out);
+  /* Matches the sidebar's slide (SIDEBAR_SLIDE_MS, SIDEBAR_EASE) so the card
+     moves aside in step with it rather than arriving first. */
+  transition: right 560ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .card[data-sidebar='true'] {
