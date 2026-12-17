@@ -1,6 +1,6 @@
 {
   "name": "movie-app",
-  "version": "0.3.7",
+  "version": "0.4.0",
   "description": "Offline local movie library and player",
   "main": "./out/main/index.js",
   "private": true,
