@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 
 import { TMDB_IMAGE_BASE } from '@shared/constants';
 import { toMovieUrl } from '@shared/media-url';
-import type { CastMember, LibraryItem } from '@shared/types';
+import type { CastMember, CrewMember, LibraryItem } from '@shared/types';
 import { displayTitle, displayYear, posterFor, runtimeLabel } from '@renderer/lib/selectors';
 import { useProfile } from '@renderer/state/useProfile';
 import { Icon } from '@renderer/components/ui/Icon';
@@ -75,13 +75,28 @@ function CastCard({ person }: { person: CastMember }): React.JSX.Element {
 }
 
 /**
+ * Crew as the end credits list it: by job, in the order TMDB gives the jobs,
+ * with everyone who held one together — "Writer: Kirsten Smith, Karen
+ * McCullah" rather than the same job twice.
+ */
+function creditsByJob(crew: readonly CrewMember[]): Array<{ job: string; names: string[] }> {
+  const jobs = new Map<string, string[]>();
+  for (const { job, name } of crew) {
+    const names = jobs.get(job) ?? [];
+    if (!names.includes(name)) names.push(name);
+    jobs.set(job, names);
+  }
+  return [...jobs].map(([job, names]) => ({ job, names }));
+}
+
+/**
  * The film's details, over the video.
  *
  * A cousin of the library sidebar rather than a reuse of it: that one sits on a
  * backdrop and carries five tabs, and neither makes sense on top of a playing
  * film. Here the surface is glass so the picture stays readable behind it, the
- * poster sits high rather than centred to leave room for the cast, and CAST is
- * the only section — the rest is browsing, not watching.
+ * poster sits high rather than centred to leave room for the cast, and CAST
+ * and CREW are the only sections — the rest is browsing, not watching.
  */
 export function PlayerInfo({ item, onClose }: PlayerInfoProps): React.JSX.Element {
   // Read here rather than threaded through the player: the only thing it is
@@ -90,6 +105,8 @@ export function PlayerInfo({ item, onClose }: PlayerInfoProps): React.JSX.Elemen
   const poster = posterFor(item, profileState);
   const meta = item.metadata;
   const director = meta?.crew.find((c) => c.job === 'Director')?.name ?? null;
+  const credits = creditsByJob(meta?.crew ?? []);
+  const [section, setSection] = useState<'cast' | 'crew'>('cast');
 
   return (
     <motion.aside
@@ -146,9 +163,44 @@ export function PlayerInfo({ item, onClose }: PlayerInfoProps): React.JSX.Elemen
         {meta?.overview && <p className={styles.overview}>{meta.overview}</p>}
       </div>
 
-      <div className={styles.tab}>CAST</div>
+      {/* Two labels on the same rule; CREW only when there is any. */}
+      <div className={styles.tabs} role="tablist">
+        <button
+          type="button"
+          role="tab"
+          className={styles.tab}
+          aria-selected={section === 'cast'}
+          onClick={() => setSection('cast')}
+        >
+          CAST
+        </button>
+        {credits.length > 0 && (
+          <button
+            type="button"
+            role="tab"
+            className={styles.tab}
+            aria-selected={section === 'crew'}
+            onClick={() => setSection('crew')}
+          >
+            CREW
+          </button>
+        )}
+      </div>
 
-      {meta && meta.cast.length > 0 ? (
+      {section === 'crew' ? (
+        <dl className={styles.crew}>
+          {credits.map(({ job, names }) => (
+            <div key={job} className={styles.credit}>
+              <dt className={styles.job}>{job}</dt>
+              {names.map((name) => (
+                <dd key={name} className={styles.crewName}>
+                  {name}
+                </dd>
+              ))}
+            </div>
+          ))}
+        </dl>
+      ) : meta && meta.cast.length > 0 ? (
         <ul className={styles.cast}>
           {meta.cast.map((person) => (
             <CastCard key={`${person.name}-${person.order}`} person={person} />

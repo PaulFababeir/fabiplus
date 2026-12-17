@@ -13,6 +13,7 @@ import { Icon } from '@renderer/components/ui/Icon';
 import { IconButton } from '@renderer/components/ui/IconButton';
 import { useOnClickOutside } from '@renderer/lib/useDismiss';
 import { useScrubPreview } from './useScrubPreview';
+import { useFillWhenClose } from './useFillWhenClose';
 import { PlayerInfo } from './PlayerInfo';
 import styles from './Player.module.css';
 
@@ -26,6 +27,16 @@ const SAVE_EVERY_MS = 5000;
 const FORCE_HIDE_RELEASE_PX = 14;
 /** How long an on-screen notice lingers. */
 const OSD_MS = 1500;
+
+/** Ceiling for the wheel. Keys and the slider stop at 1; past that is boost. */
+const MAX_VOLUME = 2;
+/** One wheel notch: 5%, the same step as the arrow keys. */
+const WHEEL_STEP = 0.05;
+/**
+ * Scrolling up stops at 100% for this long before it will go further, so a
+ * long flick lands on full volume rather than sailing into boost unasked.
+ */
+const BOOST_DETENT_MS = 350;
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const BRIGHTNESS = [1, 1.1, 1.2, 1.3] as const;
@@ -106,6 +117,7 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
   const scrubRef = useRef<HTMLDivElement>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const subtitlesMenuRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   /** True while a click gesture began with the menu open. */
   const menuWasOpen = useRef(false);
@@ -119,12 +131,14 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
   const [current, setCurrent] = useState(startAt);
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
+  /** 0–1 is the element's own range; above 1 is the Web Audio boost. */
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [rate, setRate] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [idle, setIdle] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  /** Settings and subtitles each have a menu; at most one is open. */
+  const [openMenu, setOpenMenu] = useState<'settings' | 'subtitles' | null>(null);
   const [episodesOpen, setEpisodesOpen] = useState(false);
   /** Chrome pinned shut by the hide button, independent of the idle timer. */
   const [forcedHidden, setForcedHidden] = useState(false);
@@ -226,6 +240,15 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
    */
   const [subtitleFiles, setSubtitleFiles] = useState(episode?.subtitles ?? item.subtitles);
   const [rescanning, setRescanning] = useState(false);
+  /**
+   * Whether the tracks are still being gathered. Embedded tracks are pulled
+   * out of the container by ffmpeg, which takes a moment, and every file has
+   * to be read and converted — so for a beat after opening, an empty list
+   * means "not yet", not "none". Showing "none found" then, or worse "off",
+   * says something false about the file.
+   */
+  const [embeddedFor, setEmbeddedFor] = useState<string | null>(null);
+  const [tracksReady, setTracksReady] = useState(false);
 
   /**
    * Languages available online. Null until asked for, so opening the menu never
@@ -302,13 +325,19 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
    */
   useEffect(() => {
     let cancelled = false;
-    void window.api.embeddedSubtitles(video.path).then((found) => {
-      if (cancelled || found.length === 0) return;
-      setSubtitleFiles((current) => {
-        const known = new Set(current.map((f) => f.path));
-        return [...current, ...found.filter((f) => !known.has(f.path))];
+    void window.api
+      .embeddedSubtitles(video.path)
+      .then((found) => {
+        if (cancelled || found.length === 0) return;
+        setSubtitleFiles((current) => {
+          const known = new Set(current.map((f) => f.path));
+          return [...current, ...found.filter((f) => !known.has(f.path))];
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setEmbeddedFor(video.path);
       });
-    });
     return () => {
       cancelled = true;
     };
@@ -317,6 +346,7 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
   useEffect(() => {
     let cancelled = false;
     const urls: string[] = [];
+    setTracksReady(false);
 
     void (async () => {
       const loaded: Array<{ label: string; url: string }> = [];
@@ -328,7 +358,9 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
         urls.push(url);
         loaded.push({ label: sub.label, url });
       }
-      if (!cancelled) setTracks(loaded);
+      if (cancelled) return;
+      setTracks(loaded);
+      setTracksReady(true);
     })();
 
     return () => {
@@ -367,16 +399,24 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
     }
   }, [activeTrack, tracks]);
 
+  /** Still gathering, none at all, or some — three different things to say. */
+  const subtitleState: 'looking' | 'none' | 'found' =
+    embeddedFor !== video.path || !tracksReady ? 'looking' : tracks.length === 0 ? 'none' : 'found';
+
   /**
-   * Records that the gesture began with the menu open, so the video's click
-   * handler can tell it merely dismissed the menu and skip toggling playback.
+   * Records that the gesture began with a menu open on the picture, so the
+   * video's click handler can tell it merely dismissed the menu and skip
+   * toggling playback. Only on the picture: a press on another control was
+   * already its own action, and flagging it would swallow the next real
+   * click on the video.
    */
-  const dismissMenu = useCallback(() => {
-    menuWasOpen.current = true;
-    setMenuOpen(false);
+  const dismissMenu = useCallback((event: MouseEvent) => {
+    menuWasOpen.current = event.target === videoRef.current;
+    setOpenMenu(null);
   }, []);
 
-  useOnClickOutside(menuRef, dismissMenu, menuOpen);
+  useOnClickOutside(menuRef, dismissMenu, openMenu === 'settings');
+  useOnClickOutside(subtitlesMenuRef, dismissMenu, openMenu === 'subtitles');
 
   // --- Persistence --------------------------------------------------------
 
@@ -439,7 +479,7 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
 
   const hideChrome = useCallback((event: React.MouseEvent): void => {
     hiddenAt.current = { x: event.clientX, y: event.clientY };
-    setMenuOpen(false);
+    setOpenMenu(null);
     setForcedHidden(true);
     setIdle(true);
     if (idleTimer.current) clearTimeout(idleTimer.current);
@@ -466,13 +506,19 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
    * loaded rather than a stale count.
    */
   const cycleSubtitle = useCallback(() => {
-    setActiveTrack((current) => {
-      const next = current + 1 >= tracks.length ? -1 : current + 1;
-      const label = next === -1 ? 'Subtitles off' : (tracks[next]?.label ?? 'Subtitles');
-      setOsd(label);
-      return next;
-    });
-  }, [tracks]);
+    // Nothing to cycle through is not the same as switching them off.
+    if (subtitleState === 'looking') {
+      setOsd('Still looking for subtitles…');
+      return;
+    }
+    if (subtitleState === 'none') {
+      setOsd('No subtitles found');
+      return;
+    }
+    const next = activeTrack + 1 >= tracks.length ? -1 : activeTrack + 1;
+    setActiveTrack(next);
+    setOsd(next === -1 ? 'Subtitles off' : (tracks[next]?.label ?? 'Subtitles'));
+  }, [activeTrack, subtitleState, tracks]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -524,7 +570,9 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
           skip(e.shiftKey ? -60 : -SKIP);
           break;
         case 'ArrowUp':
-          setVolume((v) => Math.min(1, v + 0.05));
+          // Boost is the wheel's alone; a key can reach 100% but never pass
+          // it — nor pull a boosted volume back down to it.
+          setVolume((v) => (v >= 1 ? v : Math.min(1, v + 0.05)));
           break;
         case 'ArrowDown':
           setVolume((v) => Math.max(0, v - 0.05));
@@ -557,14 +605,126 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
     return () => document.removeEventListener('keydown', onKey);
   }, [cycleSubtitle, infoOpen, skip, stopPlaying, toggleFullscreen, togglePlay, wake]);
 
+  // A frame nearly the window's shape fills it rather than sitting between
+  // two thin side bars; see the hook for why it is not bar detection.
+  const videoFit = useFillWhenClose(videoRef);
+
   // --- Volume applied to the element --------------------------------------
+
+  /*
+   * A media element's volume stops at 1, so anything louder goes through Web
+   * Audio: the element feeds a gain node, and a limiter after it keeps a
+   * doubled explosion from clipping into distortion.
+   *
+   * Built the first time boost is asked for and never before. Routing adds a
+   * little output latency, and a film nobody boosts should play exactly as it
+   * always has. Once built it stays for the element's life — an element can
+   * only ever be handed to one source node — and from then on the element sits
+   * at full volume and the gain carries the whole level, because the element's
+   * own volume is applied *before* the graph and would otherwise multiply in.
+   *
+   * It only hears anything because the video is requested with `crossOrigin`
+   * and movie:// answers with CORS; without both, the graph outputs silence.
+   */
+  const audioGraph = useRef<{ ctx: AudioContext; gain: GainNode } | null>(null);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    video.volume = volume;
+
+    if (volume > 1 && audioGraph.current === null) {
+      try {
+        const ctx = new AudioContext();
+        const gain = ctx.createGain();
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -1;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 20;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.25;
+        ctx.createMediaElementSource(video).connect(gain).connect(limiter).connect(ctx.destination);
+        audioGraph.current = { ctx, gain };
+      } catch {
+        // No graph, no boost: the element below still plays at its own 100%.
+      }
+    }
+
     video.muted = muted;
+    const graph = audioGraph.current;
+    if (graph) {
+      video.volume = 1;
+      void graph.ctx.resume();
+      // A short glide rather than a jump, so each wheel notch does not click.
+      graph.gain.gain.setTargetAtTime(muted ? 0 : volume, graph.ctx.currentTime, 0.02);
+    } else {
+      video.volume = Math.min(1, volume);
+    }
   }, [volume, muted]);
+
+  useEffect(
+    () => () => {
+      void audioGraph.current?.ctx.close();
+      audioGraph.current = null;
+    },
+    []
+  );
+
+  /*
+   * The wheel sets the volume anywhere over the player, and is the only way
+   * past 100%. Registered by hand for the same reason as the episode strip's:
+   * React's wheel listeners are passive, and the page must not also scroll.
+   *
+   * It leaves alone anything that scrolls for itself — the episode strip, the
+   * details panel, the settings menu — and sideways and pinch gestures.
+   */
+  const detentAt = useRef(0);
+  const volumeNow = useRef(volume);
+  volumeNow.current = volume;
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+
+    const scrollsItself = (target: EventTarget | null): boolean => {
+      for (let el = target instanceof Element ? target : null; el && el !== root; el = el.parentElement) {
+        const { overflowY, overflowX } = getComputedStyle(el);
+        const y = /(auto|scroll)/.test(overflowY) && el.scrollHeight > el.clientHeight;
+        const x = /(auto|scroll)/.test(overflowX) && el.scrollWidth > el.clientWidth;
+        if (y || x) return true;
+      }
+      return false;
+    };
+
+    const onWheel = (e: WheelEvent): void => {
+      if (e.defaultPrevented || e.ctrlKey || e.deltaY === 0) return;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || scrollsItself(e.target)) return;
+      e.preventDefault();
+
+      // A notch is ~100px on Windows, or 3 lines; a trackpad sends fractions.
+      const notches = e.deltaMode === 1 ? e.deltaY / 3 : e.deltaY / 100;
+      const now = performance.now();
+
+      // Read from a ref, not an updater: the readout is a second state change,
+      // and updaters must stay pure.
+      const v = volumeNow.current;
+      let next = Math.round(Math.min(MAX_VOLUME, Math.max(0, v - notches * WHEEL_STEP)) * 100) / 100;
+      // Arriving at 100% from below — exactly or by overshooting — starts the
+      // pause; an exact landing is the common case, in 5% steps.
+      if (v < 1 && next >= 1) {
+        next = 1;
+        detentAt.current = now;
+      } else if (v === 1 && next > 1 && now - detentAt.current < BOOST_DETENT_MS) {
+        next = 1;
+      }
+      volumeNow.current = next;
+      setVolume(next);
+      setOsd(`Volume ${Math.round(next * 100)}%${next > 1 ? '  ·  Boost' : ''}`);
+      if (e.deltaY < 0) setMuted(false);
+    };
+
+    root.addEventListener('wheel', onWheel, { passive: false });
+    return () => root.removeEventListener('wheel', onWheel);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -701,10 +861,13 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
         style={
           {
             '--video-brightness': brightness,
+            objectFit: videoFit,
             filter: `${hdrTagged && compensateHdr ? 'url(#hdrCompensate) ' : ''}brightness(${brightness})`
           } as React.CSSProperties
         }
         src={src}
+        // Lets Web Audio read the film for the volume boost; see audioGraph.
+        crossOrigin="anonymous"
         autoPlay
         onClick={() => {
           // A click that merely dismissed the menu should not also pause.
@@ -847,11 +1010,11 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
           </div>
         </div>
 
-        {!playing && !waiting && !error && (
-          <button type="button" className={styles.bigPlay} aria-label="Play" onClick={togglePlay}>
-            <Icon name="play" size={34} />
-          </button>
-        )}
+        {/*
+          No big play button here when paused. The control bar already has
+          one, and the middle of the picture is kept for state messages — the
+          OSD's "Subtitles off", "Volume 140%" — which it used to sit on top of.
+        */}
 
         <div className={styles.controls}>
           <div className={styles.times}>
@@ -906,14 +1069,27 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
                 </button>
               )}
 
-              <div className={styles.volumeWrap}>
+              {/*
+                One rounded box, the Episodes button's shape, holding the glyph
+                and the slider — rather than a round hover behind the glyph
+                with the slider trailing outside it. It only fills on hover.
+                The slider stops at 100%; past that is the wheel's, and the
+                glyph and readout say so in accent.
+              */}
+              <div
+                className={styles.volumeWrap}
+                data-boost={!muted && volume > 1}
+                style={
+                  { '--volume-fill': `${muted ? 0 : Math.min(1, volume) * 100}%` } as React.CSSProperties
+                }
+              >
                 <button
                   type="button"
-                  className={styles.ctrl}
+                  className={styles.volumeButton}
                   aria-label={muted ? 'Unmute' : 'Mute'}
                   onClick={() => setMuted((v) => !v)}
                 >
-                  <Icon name={muted || volume === 0 ? 'mute' : 'volume'} size={19} />
+                  <Icon name={muted || volume === 0 ? 'mute' : 'volume'} size={18} />
                 </button>
                 <div className={styles.volumeSlider}>
                   <input
@@ -922,13 +1098,16 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
                     min={0}
                     max={1}
                     step={0.01}
-                    value={muted ? 0 : volume}
+                    value={muted ? 0 : Math.min(1, volume)}
                     aria-label="Volume"
+                    aria-valuetext={`${muted ? 0 : Math.round(volume * 100)}%`}
+                    title="Scroll for up to 200%"
                     onChange={(e) => {
                       setVolume(Number(e.target.value));
                       setMuted(false);
                     }}
                   />
+                  <span className={styles.volumeValue}>{muted ? 0 : Math.round(volume * 100)}%</span>
                 </div>
               </div>
             </div>
@@ -965,6 +1144,30 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
             </div>
 
             <div className={styles.spacerRight}>
+              {/*
+                The file being played — the episode itself inside a show, not
+                the show's folder. Says so in the OSD when the file is gone,
+                rather than doing nothing.
+              */}
+              <button
+                type="button"
+                className={styles.ctrl}
+                aria-label="Show in folder"
+                title="Show in folder"
+                onClick={() =>
+                  void window.api
+                    .revealInFolder(item.id, episode?.id)
+                    .then((found) => {
+                      if (!found) setOsd('File not found');
+                    })
+                    // A main process without the handler — an app older than
+                    // its renderer — rejects; say so rather than do nothing.
+                    .catch(() => setOsd("Couldn't open the folder"))
+                }
+              >
+                <Icon name="folder" size={19} />
+              </button>
+
               <button
                 type="button"
                 className={styles.ctrl}
@@ -988,55 +1191,78 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
                 <Icon name="chevron-down" size={20} />
               </button>
 
-              <button
-                type="button"
-                className={styles.ctrl}
-                aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                onClick={toggleFullscreen}
-              >
-                <Icon name={fullscreen ? 'collapse' : 'expand'} size={18} />
-              </button>
-
-              <div className={styles.menuWrap} ref={menuRef}>
+              {/*
+                Its own button and menu rather than a section of Settings:
+                it is the one setting reached for mid-film, often more than
+                once. The glyph says which of three states the film is in —
+                showing, off, or none to be had — because "off" and "none"
+                are different answers and the menu used to give the first for
+                both.
+              */}
+              <div className={styles.menuWrap} ref={subtitlesMenuRef}>
                 <button
                   type="button"
-                  className={styles.ctrl}
-                  aria-label="Settings"
-                  aria-expanded={menuOpen}
-                  onClick={() => setMenuOpen((v) => !v)}
+                  className={`${styles.ctrl} ${styles.ccButton}`}
+                  aria-label="Subtitles"
+                  title={
+                    subtitleState === 'looking'
+                      ? 'Subtitles — still looking'
+                      : subtitleState === 'none'
+                        ? 'No subtitles found'
+                        : activeTrack === -1
+                          ? 'Subtitles off'
+                          : `Subtitles: ${tracks[activeTrack]?.label ?? 'on'}`
+                  }
+                  aria-expanded={openMenu === 'subtitles'}
+                  data-active={openMenu === 'subtitles'}
+                  data-subs={
+                    subtitleState === 'found' ? (activeTrack === -1 ? 'off' : 'on') : subtitleState
+                  }
+                  onClick={() => setOpenMenu((v) => (v === 'subtitles' ? null : 'subtitles'))}
                 >
-                  <Icon name="more" size={18} />
+                  <Icon
+                    name={subtitleState === 'found' && activeTrack !== -1 ? 'captions' : 'captions-off'}
+                    size={20}
+                  />
                 </button>
 
-                {menuOpen && (
+                {openMenu === 'subtitles' && (
                   <div className={styles.menu} role="menu">
                     <div className={styles.menuLabel}>Subtitles</div>
-                    <button
-                      type="button"
-                      className={styles.menuItem}
-                      data-active={activeTrack === -1}
-                      onClick={() => setActiveTrack(-1)}
-                    >
-                      <span className={styles.menuItemLabel}>Off</span>
-                      <Icon name="check" size={14} className={styles.menuCheck} />
-                    </button>
-                    {tracks.length === 0 ? (
-                      <div className={styles.menuLabel} style={{ textTransform: 'none' }}>
-                        None found next to the video
+
+                    {subtitleState === 'looking' ? (
+                      <div className={styles.menuNote}>Looking for subtitles…</div>
+                    ) : subtitleState === 'none' ? (
+                      <div className={styles.menuEmpty}>
+                        <span className={styles.menuEmptyTitle}>No subtitles found</span>
+                        <span className={styles.menuNote}>
+                          None beside the video and none inside it. Download one below.
+                        </span>
                       </div>
                     ) : (
-                      tracks.map((track, i) => (
+                      <>
                         <button
-                          key={track.url}
                           type="button"
                           className={styles.menuItem}
-                          data-active={activeTrack === i}
-                          onClick={() => setActiveTrack(i)}
+                          data-active={activeTrack === -1}
+                          onClick={() => setActiveTrack(-1)}
                         >
-                          <span className={styles.menuItemLabel}>{track.label}</span>
+                          <span className={styles.menuItemLabel}>Off</span>
                           <Icon name="check" size={14} className={styles.menuCheck} />
                         </button>
-                      ))
+                        {tracks.map((track, i) => (
+                          <button
+                            key={track.url}
+                            type="button"
+                            className={styles.menuItem}
+                            data-active={activeTrack === i}
+                            onClick={() => setActiveTrack(i)}
+                          >
+                            <span className={styles.menuItemLabel}>{track.label}</span>
+                            <Icon name="check" size={14} className={styles.menuCheck} />
+                          </button>
+                        ))}
+                      </>
                     )}
 
                     {/*
@@ -1075,9 +1301,7 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
                         </span>
                       </button>
                     ) : online.length === 0 ? (
-                      <div className={styles.menuLabel} style={{ textTransform: 'none' }}>
-                        Nothing found for this release
-                      </div>
+                      <div className={styles.menuNote}>Nothing found online for this release</div>
                     ) : (
                       online.map((option) => (
                         <button
@@ -1101,10 +1325,35 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
                         </button>
                       ))
                     )}
+                  </div>
+                )}
+              </div>
 
+              <button
+                type="button"
+                className={styles.ctrl}
+                aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                onClick={toggleFullscreen}
+              >
+                <Icon name={fullscreen ? 'collapse' : 'expand'} size={18} />
+              </button>
+
+              <div className={styles.menuWrap} ref={menuRef}>
+                <button
+                  type="button"
+                  className={styles.ctrl}
+                  aria-label="Settings"
+                  aria-expanded={openMenu === 'settings'}
+                  data-active={openMenu === 'settings'}
+                  onClick={() => setOpenMenu((v) => (v === 'settings' ? null : 'settings'))}
+                >
+                  <Icon name="more" size={18} />
+                </button>
+
+                {openMenu === 'settings' && (
+                  <div className={styles.menu} role="menu">
                     {hdrTagged && (
                       <>
-                        <div className={styles.menuDivider} />
                         <div className={styles.menuLabel}>HDR</div>
                         <button
                           type="button"
@@ -1117,8 +1366,7 @@ export function Player({ item, episode, startAt }: PlayerProps): React.JSX.Eleme
                         </button>
                       </>
                     )}
-
-                    <div className={styles.menuDivider} />
+                    {hdrTagged && <div className={styles.menuDivider} />}
                     <div className={styles.menuLabel}>Brightness</div>
                     {BRIGHTNESS.map((value) => (
                       <button
