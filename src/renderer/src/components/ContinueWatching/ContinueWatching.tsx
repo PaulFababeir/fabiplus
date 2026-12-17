@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 
-import { continueWatching, type ContinueEntry } from '@shared/continue-watching';
+import { continueWatching } from '@shared/continue-watching';
 import { toMovieUrl } from '@shared/media-url';
 import type { LibraryItem, ProfileState } from '@shared/types';
-import { useOnClickOutside, useOnEscape } from '@renderer/lib/useDismiss';
 import { useFullBackdrop } from '@renderer/lib/useFullBackdrop';
-import { useProfile } from '@renderer/state/useProfile';
-import {
-  backdropFor,
-  displayTitle,
-  displayYear,
-  posterFor,
-  runtimeLabel
-} from '@renderer/lib/selectors';
+import { backdropFor, displayTitle, displayYear, posterFor } from '@renderer/lib/selectors';
+import { episodeLabel, remainingLabel } from '@renderer/lib/continue-labels';
 import { useUi } from '@renderer/state/useUi';
 import { Icon } from '@renderer/components/ui/Icon';
+import { ContinueMenu, type ContinueMenuTarget } from './ContinueMenu';
 import styles from './ContinueWatching.module.css';
 
 /**
@@ -27,43 +21,6 @@ import styles from './ContinueWatching.module.css';
 const QUEUE_SIZE = 3;
 
 const EASE = [0.16, 1, 0.3, 1] as const;
-
-/** Kept in step with `.menu` in the stylesheet, for the edge clamp only. */
-const MENU_WIDTH = 240;
-const MENU_HEIGHT = 124;
-
-/**
- * "S01E03 · The Great Game", or null for a film.
- *
- * The show's title is already the headline, so this is what tells you which of
- * its forty episodes the card is actually offering to resume.
- */
-function episodeLabel({ item, episode }: ContinueEntry): string | null {
-  if (episode === null) return null;
-
-  const season = (item.seasons ?? []).find((s) => s.episodes.some((e) => e.id === episode.id));
-  const number = episode.number === null ? null : String(episode.number).padStart(2, '0');
-  const code =
-    season?.number != null && number
-      ? `S${String(season.number).padStart(2, '0')}E${number}`
-      : (season?.label ?? null);
-
-  return [code, episode.title].filter(Boolean).join('  ·  ') || null;
-}
-
-/**
- * Time left, preferring the provider's runtime and falling back to what the
- * player actually measured. An episode rarely has a runtime before its season
- * has been enriched, and the stored duration is exact anyway.
- */
-function remainingLabel({ item, episode, entry, progress }: ContinueEntry): string | null {
-  const runtimeMin = episode ? episode.runtimeMin : (item.metadata?.runtimeMin ?? null);
-  if (runtimeMin) return runtimeLabel(Math.round(runtimeMin * (1 - progress)));
-  if (entry.durationSec > 0) {
-    return runtimeLabel(Math.round((entry.durationSec - entry.positionSec) / 60));
-  }
-  return null;
-}
 
 interface ContinueWatchingProps {
   items: LibraryItem[];
@@ -80,33 +37,46 @@ export function ContinueWatching({
   profileState
 }: ContinueWatchingProps): React.JSX.Element | null {
   const play = useUi((s) => s.play);
-  const select = useUi((s) => s.select);
-  const setFinished = useProfile((s) => s.setFinished);
-  const clearProgress = useProfile((s) => s.clearProgress);
+  const revealItem = useUi((s) => s.revealItem);
+  const setContinueHidden = useUi((s) => s.setContinueHidden);
   const [index, setIndex] = useState(0);
 
-  /**
-   * Right-click menu for one card, positioned at the pointer. Right-click used
-   * to select the film outright, so that action stays in the menu — removing it
-   * to make room for "mark as watched" would be a straight trade, not a gain.
+  /*
+   * Right-click menu for one card. It used to end with "Show details"; a plain
+   * click on the poster does that now, so the menu holds only what a click
+   * cannot.
    */
-  const [menu, setMenu] = useState<{
-    /** What progress is stored against — an episode id for a show. */
-    id: string;
-    /** The catalog item, which is what the sidebar can open. */
-    itemId: string;
-    title: string;
-    x: number;
-    y: number;
-  } | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<ContinueMenuTarget | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-
-  useOnClickOutside(menuRef, closeMenu, menu !== null);
-  useOnEscape(closeMenu, menu !== null);
 
   const deck = continueWatching(profileState?.watch ?? {}, items);
   const total = deck.length;
+  const stageRef = useRef<HTMLDivElement>(null);
+  const hasStage = total > 0;
+
+  /*
+   * Tells the top bar when the stage has scrolled away, so its drawer button
+   * can take over. "Away" is under a tenth visible rather than none at all: a
+   * sliver of backdrop under the top bar offers nothing to click. Root is the
+   * viewport, which still works inside the scrolling column because an
+   * intersection is clipped by every scrolling ancestor on the way up.
+   */
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!hasStage || stage === null) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry) setContinueHidden(entry.intersectionRatio < 0.1);
+      },
+      { threshold: [0, 0.1] }
+    );
+    observer.observe(stage);
+    return () => {
+      observer.disconnect();
+      // No stage, nothing to stand in for.
+      setContinueHidden(false);
+    };
+  }, [hasStage, setContinueHidden]);
 
   /*
    * The stage is the largest backdrop in the app, so it wants the full size
@@ -149,7 +119,7 @@ export function ContinueWatching({
     <section className={styles.section} aria-roledescription="carousel">
       <h2 className={styles.heading}>Continue watching</h2>
 
-      <div className={styles.stage}>
+      <div className={styles.stage} ref={stageRef}>
         {/* Crossfaded rather than swapped, so cycling reads as a transition. */}
         <AnimatePresence initial={false}>
           {backdrop && (
@@ -180,7 +150,9 @@ export function ContinueWatching({
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.3, ease: EASE }}
           >
-            <h3 className={styles.title}>{displayTitle(item)}</h3>
+            <h3 className={styles.title} title={displayTitle(item)}>
+              {displayTitle(item)}
+            </h3>
 
             {episodeLabel(active) && <p className={styles.episode}>{episodeLabel(active)}</p>}
 
@@ -240,14 +212,23 @@ export function ContinueWatching({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 34, scale: 0.94 }}
                   transition={{ duration: 0.4, ease: EASE }}
-                  aria-label={isActive ? `${label} (showing)` : `Show ${label}`}
+                  aria-label={`${label} — details`}
                   aria-current={isActive}
-                  onClick={() => setIndex(position)}
+                  /*
+                   * A poster click puts the film on the stage *and* opens its
+                   * details — and the grid scrolls to it and flags it, see
+                   * `revealItem`. That used to take a right-click and "Show
+                   * details". The pager arrows only move the stage: paging
+                   * through what you are part-way through should not keep
+                   * swapping the sidebar under you.
+                   */
+                  onClick={() => {
+                    setIndex(position);
+                    revealItem(entry.item.id);
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setMenu({
-                      // Marked against what was watched — the episode, not the
-                      // show, or finishing one would retire the whole series.
                       id: resumeId,
                       itemId: entry.item.id,
                       title: label,
@@ -302,64 +283,7 @@ export function ContinueWatching({
         )}
       </div>
 
-      {menu && (
-        <div
-          ref={menuRef}
-          className={styles.menu}
-          role="menu"
-          aria-label={menu.title}
-          /* Clamped so a card near the right or bottom edge does not open a
-             menu half off-screen. */
-          style={{
-            left: Math.min(menu.x, window.innerWidth - MENU_WIDTH - 8),
-            top: Math.min(menu.y, window.innerHeight - MENU_HEIGHT - 8)
-          }}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.menuItem}
-            onClick={() => {
-              void setFinished(menu.id, true);
-              closeMenu();
-            }}
-          >
-            <Icon name="check" size={14} />
-            Mark as watched
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.menuItem}
-            onClick={() => {
-              /*
-               * Forgetting, not finishing. `setFinished` records that the film
-               * was watched and keeps the position; this drops the entry
-               * outright, so the film returns to the deck from the start the
-               * next time it is played. That is the difference between "I have
-               * seen this" and "I am not part-way through this after all".
-               */
-              void clearProgress(menu.id);
-              closeMenu();
-            }}
-          >
-            <Icon name="close" size={14} />
-            Remove from Continue watching
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.menuItem}
-            onClick={() => {
-              select(menu.itemId);
-              closeMenu();
-            }}
-          >
-            <Icon name="more" size={14} />
-            Show details
-          </button>
-        </div>
-      )}
+      {menu && <ContinueMenu target={menu} onClose={closeMenu} place="row" />}
     </section>
   );
 }

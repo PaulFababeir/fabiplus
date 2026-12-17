@@ -265,8 +265,9 @@
 .menu {
   position: fixed;
   z-index: 60;
-  width: 200px;
-  padding: 5px;
+  /* Hugs its item; `usePointerMenu` measures it to keep it on-screen. */
+  width: max-content;
+  padding: 4px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
@@ -276,9 +277,9 @@
 .menuItem {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 14px 8px 10px;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -286,6 +287,7 @@
   font: inherit;
   font-size: 12.5px;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 

@@ -51,12 +51,30 @@ interface UiStore {
    * publish nothing until the user happened to select or play something.
    */
   presenceEpoch: number;
+  /**
+   * A film the grid should scroll to and flag — a lift and a ripple across
+   * the dot field — once its sidebar is open. `centre` is for a film chosen
+   * outside the grid (the Continue Watching stage or its drawer), where a
+   * sidebar opening is not much of a clue where in a long grid it sits; a
+   * click in the grid itself only scrolls as far as it must. `n` makes a
+   * second reveal of the same film a new event.
+   */
+  reveal: { id: string; n: number; centre: boolean } | null;
+  /**
+   * True while the Continue Watching stage is scrolled out of view. The top
+   * bar's drawer button follows it, so the deck stays one click away anywhere
+   * in the library without duplicating the stage while it is on screen.
+   */
+  continueHidden: boolean;
 
   setKind: (kind: KindFilter) => void;
   setSearch: (search: string) => void;
   setGenre: (genre: string | null) => void;
   setSort: (sort: SortKey) => void;
   select: (id: string | null) => void;
+  /** Selects, then asks the grid to scroll to the film and flag it. */
+  revealItem: (id: string, centre?: boolean) => void;
+  setContinueHidden: (hidden: boolean) => void;
   setSidebarOpen: (open: boolean) => void;
   toggleSettings: () => void;
   setRematchOpen: (open: boolean, targetId?: string | null) => void;
@@ -89,6 +107,8 @@ export const useUi = create<UiStore>((set) => ({
   translucent: true,
   playback: IDLE_PLAYBACK,
   presenceEpoch: 0,
+  reveal: null,
+  continueHidden: false,
 
   setKind: (kind) => set({ kind, genre: null }),
   setSearch: (search) => set({ search }),
@@ -97,6 +117,13 @@ export const useUi = create<UiStore>((set) => ({
 
   // Selecting a film always reveals the sidebar; that is the only way in.
   select: (selectedId) => set({ selectedId, sidebarOpen: selectedId !== null }),
+  revealItem: (id, centre = true) =>
+    set((s) => ({
+      selectedId: id,
+      sidebarOpen: true,
+      reveal: { id, n: (s.reveal?.n ?? 0) + 1, centre }
+    })),
+  setContinueHidden: (continueHidden) => set({ continueHidden }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   toggleSettings: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
   setRematchOpen: (rematchOpen, targetId = null) =>
@@ -112,9 +139,11 @@ export const useUi = create<UiStore>((set) => ({
       playingId: id,
       playingEpisodeId: episodeId ?? null,
       selectedId: id,
-      // Leave a show's sidebar open, so stopping lands on its episode list —
-      // whether the episode was picked there or by a poster's play button.
-      sidebarOpen: episodeId !== undefined,
+      // Open for films and shows alike, so leaving the player lands on what
+      // was just watched: a show's episode list, a film's details. It is
+      // opened here rather than on stop so the sidebar is already in place
+      // behind the player, and the way back is not a slide in afterwards.
+      sidebarOpen: true,
       playback: IDLE_PLAYBACK
     }),
   stopPlaying: () => set({ playingId: null, playingEpisodeId: null, playback: IDLE_PLAYBACK })

@@ -8,11 +8,8 @@ import { IconButton } from '@renderer/components/ui/IconButton';
 import { useUi } from '@renderer/state/useUi';
 import { useProfile } from '@renderer/state/useProfile';
 import { useOnClickOutside, useOnEscape } from '@renderer/lib/useDismiss';
+import { usePointerMenu } from '@renderer/lib/usePointerMenu';
 import styles from './WatchSection.module.css';
-
-/** Kept in step with `.menu` in the stylesheet, for the edge clamp only. */
-const MENU_WIDTH = 200;
-const MENU_HEIGHT = 44;
 
 interface WatchSectionProps {
   item: LibraryItem;
@@ -79,6 +76,7 @@ export function WatchSection({ item, profileState }: WatchSectionProps): React.J
 
   useOnClickOutside(menuRef, closeMenu, menu !== null);
   useOnEscape(closeMenu, menu !== null);
+  usePointerMenu(menuRef, menu);
 
   // A stale index outlives a rescan that returned fewer seasons.
   const season = seasons[Math.min(seasonIndex, seasons.length - 1)] ?? null;
@@ -237,12 +235,6 @@ export function WatchSection({ item, profileState }: WatchSectionProps): React.J
           className={styles.menu}
           role="menu"
           aria-label={menu.label}
-          /* Clamped so an episode near the bottom of a long season does not
-             open its menu off-screen. */
-          style={{
-            left: Math.min(menu.x, window.innerWidth - MENU_WIDTH - 8),
-            top: Math.min(menu.y, window.innerHeight - MENU_HEIGHT - 8)
-          }}
         >
           <button
             type="button"

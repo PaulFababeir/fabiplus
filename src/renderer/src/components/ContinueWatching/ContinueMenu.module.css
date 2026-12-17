@@ -1,0 +1,44 @@
+/*
+ * Fixed rather than absolute: it is positioned from the pointer's viewport
+ * coordinates, and the stage is a containing block with `overflow: hidden`, so
+ * an absolute menu near the card's edge would be clipped by it. For the same
+ * reason the drawer renders it beside its panel, never inside: the panel is
+ * transformed while it animates, and a transformed ancestor becomes the box a
+ * fixed element is positioned against.
+ */
+.menu {
+  position: fixed;
+  z-index: 60;
+  /* Hugs the longest item, as a native context menu does; `usePointerMenu`
+     measures the result to keep it on-screen. */
+  width: max-content;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 55%);
+  /* The drawer's copy opens inside the top bar, a window drag region; without
+     this, pressing the menu's padding would start dragging the window. */
+  -webkit-app-region: no-drag;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 14px 8px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menuItem:hover {
+  background: var(--surface);
+}
