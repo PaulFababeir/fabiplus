@@ -9,7 +9,7 @@
   "type": "module",
   "scripts": {
     "predev": "node scripts/ensure-electron.mjs",
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "build": "tsc --build && electron-vite build",
     "prestart": "node scripts/ensure-electron.mjs",
     "start": "electron-vite preview",
@@ -36,6 +36,7 @@
   "dependencies": {
     "electron-updater": "^6.8.9",
     "ffmpeg-static": "^5.3.0",
+    "lucide-react": "^1.93.0",
     "motion": "^12.43.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
