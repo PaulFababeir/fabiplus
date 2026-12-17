@@ -1,0 +1,52 @@
+.viewport {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.text {
+  display: inline-block;
+}
+
+/* Says "there is more" while at rest; dropped once the text is moving. */
+.viewport[data-scrolls='true'] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+}
+
+:global([data-scroll-host]:hover) .viewport[data-scrolls='true'],
+:global([data-scroll-host]:focus-within) .viewport[data-scrolls='true'] {
+  mask-image: none;
+}
+
+/* The holds at each end are what make it readable rather than a ticker. */
+:global([data-scroll-host]:hover) .viewport[data-scrolls='true'] .text,
+:global([data-scroll-host]:focus-within) .viewport[data-scrolls='true'] .text {
+  animation: scroll-across var(--scroll-ms) ease-in-out infinite alternate;
+}
+
+@keyframes scroll-across {
+  0%,
+  20% {
+    transform: translateX(0);
+  }
+
+  80%,
+  100% {
+    transform: translateX(var(--scroll-shift));
+  }
+}
+
+/* Reduced motion keeps the fade and drops the travel; the full text is in
+   the control's label. */
+@media (prefers-reduced-motion: reduce) {
+  :global([data-scroll-host]:hover) .viewport[data-scrolls='true'] .text,
+  :global([data-scroll-host]:focus-within) .viewport[data-scrolls='true'] .text {
+    animation: none;
+  }
+
+  :global([data-scroll-host]:hover) .viewport[data-scrolls='true'],
+  :global([data-scroll-host]:focus-within) .viewport[data-scrolls='true'] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  }
+}

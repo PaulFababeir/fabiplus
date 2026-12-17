@@ -8,6 +8,7 @@ import { HoldButton } from '@renderer/components/ui/HoldButton';
 import { Icon } from '@renderer/components/ui/Icon';
 import { IconButton } from '@renderer/components/ui/IconButton';
 import { ProfileMenu } from './ProfileMenu';
+import { ContinueDrawer } from './ContinueDrawer';
 import styles from './TopBar.module.css';
 
 /** The library views. Order here is the order in the menu. */
@@ -150,6 +151,8 @@ export function TopBar(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <ContinueDrawer />
 
       <div className={styles.search}>
         <Icon name="search" size={14} />

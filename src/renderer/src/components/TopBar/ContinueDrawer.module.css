@@ -1,0 +1,184 @@
+/* Positions the panel; motion animates its width in and out. */
+.anchor {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+/*
+ * Clips the button while the anchor's width animates. The panel sits outside
+ * it, or the clip would cut the panel off at the button's edge.
+ */
+.clip {
+  overflow: hidden;
+  border-radius: var(--radius-control);
+}
+
+/* Matches the bar's other controls: same height, surface and radius. */
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: var(--control-height);
+  padding: 0 14px 0 16px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms var(--ease-out);
+}
+
+.trigger:hover,
+.trigger[data-open='true'] {
+  background: var(--surface-hover);
+}
+
+.chevron {
+  color: var(--text-muted);
+  transition: transform 200ms var(--ease-out);
+}
+
+.trigger[data-open='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+/* --- Panel ---------------------------------------------------------------- */
+
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  /* Every row is the same width — see `.text` — so the panel hugs them and
+     does not change size with what is in the deck. */
+  width: max-content;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: 0 22px 48px rgb(0 0 0 / 55%);
+  transform-origin: top left;
+  /* It hangs off the top bar, which is a window drag region; without this,
+     pressing on the panel's padding would start dragging the window. */
+  -webkit-app-region: no-drag;
+}
+
+.heading {
+  margin: 4px 8px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(60vh, 520px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  transition: background 120ms var(--ease-out);
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--surface);
+}
+
+.resume {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  aspect-ratio: var(--poster-ratio);
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbPlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 45%);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out);
+}
+
+.resume:hover .thumbPlay,
+.resume:focus-visible .thumbPlay {
+  opacity: 1;
+}
+
+/*
+ * Fixed at the progress bar's width, which is what sets the panel's size: a
+ * longer title or episode line scrolls inside it on hover (`ScrollText`)
+ * rather than widening the panel or being cut off with an ellipsis.
+ */
+.text {
+  display: flex;
+  flex: 0 0 200px;
+  flex-direction: column;
+  gap: 3px;
+  width: 200px;
+}
+
+.title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.line {
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+.track {
+  width: 100%;
+  height: 3px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 14%);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--text);
+}
