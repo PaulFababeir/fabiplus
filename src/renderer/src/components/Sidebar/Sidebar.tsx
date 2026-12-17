@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 
 import { pickedIndex } from '@shared/artwork-pick';
 import { toMovieUrl } from '@shared/media-url';
+import { usePosterAccent } from '@renderer/lib/poster-accent';
 import type { CastMember, LibraryItem, ProfileState } from '@shared/types';
 import { AUTO_ACCEPT, TMDB_ATTRIBUTION } from '@shared/constants';
 import {
@@ -164,6 +165,9 @@ function SidebarPanel({
   }, [revealMissing]);
 
   const poster = posterFor(item, profileState);
+  // Experimental: the panel's accent is the poster's dominant colour. Set on
+  // the panel, so everything inside that reads --accent follows the film.
+  const posterAccent = usePosterAccent(poster ? toMovieUrl(poster) : null);
   const target = playTarget(item, profileState);
   const posters = item.metadata?.posters ?? [];
   // The pickers highlight by position, so the stored pick is resolved here.
@@ -178,7 +182,18 @@ function SidebarPanel({
     item.match !== null && !item.match.correctedByUser && item.match.confidence < AUTO_ACCEPT;
 
   return (
-    <aside className={styles.panel} ref={panelRef}>
+    <aside
+      className={styles.panel}
+      ref={panelRef}
+      style={
+        posterAccent
+          ? ({
+              '--accent': posterAccent.accent,
+              '--accent-contrast': posterAccent.contrast
+            } as React.CSSProperties)
+          : undefined
+      }
+    >
       <IconButton
         icon="close"
         label="Close details"

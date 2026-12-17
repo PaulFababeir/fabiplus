@@ -682,6 +682,23 @@ ancestor becomes the box a fixed element is positioned against. While the menu
 is up the drawer ignores outside presses and Escape, so each steps back one
 layer.
 
+**The sidebar's accent is the poster's, and the app's is ash.** Experimental.
+`lib/poster-accent.ts` samples the poster at 64×96 and picks the most
+*striking* hue, not the most common colour: each pixel counts by its chroma
+cubed, so a vivid red title outweighs a face of muted skin many times its
+size, and greys, blacks and whites fall out on their own. The sample is that
+large because at 32×48 a thin title averaged into the black around it. About
+eight vivid pixels are enough — Godzilla Minus One is grey bar one small
+orange glow, and the glow is the answer. The hue is then set to one fixed
+lightness, so the Letterboxd button and the tab underline are equally legible
+for every film. A poster with no vivid pixel returns null and the panel keeps
+the global accent, which is a
+neutral ash so it never argues with a film's red. It is set as `--accent` on
+the panel, so anything inside that reads the token follows; the pickers render
+outside it and stay ash. Both tokens are registered with `@property` so the
+panel can transition between films. Reading the pixels needs movie://'s CORS
+header — the same one the volume boost depends on.
+
 **Icon-only buttons go through `ui/IconButton`.** There were five hand-rolled
 versions — three sizes, two shapes, and three of them changed only the glyph
 colour on hover, which is nearly invisible on a dark surface and read as a dead

@@ -168,6 +168,10 @@
 
 .panel {
   position: relative;
+  /* The poster's accent arrives a moment after the film; ease into it. */
+  transition:
+    --accent 360ms var(--ease-out),
+    --accent-contrast 360ms var(--ease-out);
   z-index: 10;
   display: flex;
   flex: 0 0 auto;
@@ -627,9 +631,8 @@
 }
 
 /*
- * Letterboxd's LOG button, in this app's colours rather than theirs. Their
- * green would be a second accent fighting the matcha one everywhere else, and
- * the point is that it reads as part of this app that happens to link out.
+ * Letterboxd's LOG button, in this app's colours rather than theirs: the
+ * film's own accent, so it reads as part of this app that happens to link out.
  */
 /* The footer's buttons, side by side, wrapping if the panel is narrow. */
 .footerActions {

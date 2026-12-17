@@ -19,7 +19,7 @@ type Phase = 'idle' | 'holding' | 'done';
 interface HoldButtonProps {
   /** Runs once the hold completes — never on a plain click. */
   onConfirm: () => void;
-  /** `danger` fills red for the irreversible; `accent` fills the app's green. */
+  /** `danger` fills red for the irreversible; `accent` fills the app's accent. */
   tone: 'danger' | 'accent';
   children: React.ReactNode;
   /** The control's own look. This component adds only the fill and the timing. */
