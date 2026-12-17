@@ -51,6 +51,32 @@
   outline-offset: 2px;
 }
 
+/*
+ * The flag for a revealed film: a slow lift, a held beat, and back down, as
+ * the ripple leaves it. A keyframe animation rather than the hover transition,
+ * which it overrides only while running, so hovering the card afterwards
+ * behaves exactly as before. No 0% or 100% keyframe on purpose: the browser
+ * fills them from the card's own state, so a card clicked while hovered — at
+ * -4px already — rises from there instead of snapping down first.
+ */
+.card[data-flagged='true'] .posterWrap {
+  animation: flag-lift 1300ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+@keyframes flag-lift {
+  22%,
+  62% {
+    transform: translateY(-6px) scale(1.015);
+    box-shadow: 0 16px 34px rgb(0 0 0 / 55%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card[data-flagged='true'] .posterWrap {
+    animation: none;
+  }
+}
+
 .poster {
   width: 100%;
   height: 100%;

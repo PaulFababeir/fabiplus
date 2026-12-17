@@ -5,6 +5,7 @@ import { ContinueWatching } from '@renderer/components/ContinueWatching/Continue
 import { FilterRow } from '@renderer/components/FilterRow/FilterRow';
 import { MovieGrid } from '@renderer/components/Grid/MovieGrid';
 import { LibraryProgress } from '@renderer/components/LibraryProgress/LibraryProgress';
+import { RippleField } from '@renderer/components/Ripple/RippleField';
 import { RematchDialog } from '@renderer/components/Modal/RematchDialog';
 import { SettingsPanel } from '@renderer/components/Modal/SettingsPanel';
 import { Player } from '@renderer/components/Player/Player';
@@ -143,6 +144,7 @@ export default function App(): React.JSX.Element {
   return (
     <div className={styles.app}>
       <BackdropLayer item={sidebarOpen ? selected : null} profileState={profileState} />
+      <RippleField />
 
       <div className={`${styles.titlebarStrip} titlebar-drag`} />
       <TopBar />
