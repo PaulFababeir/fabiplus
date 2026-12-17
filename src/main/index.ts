@@ -99,7 +99,14 @@ app.commandLine.appendSwitch('force-color-profile', 'srgb');
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'movie',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+    /*
+     * `corsEnabled` lets the player request a film with `crossOrigin`, which
+     * is what lets Web Audio hear it: the page is file:// (or localhost in
+     * dev) and movie:// is another origin, so without CORS a
+     * MediaElementAudioSourceNode outputs silence — measured, not assumed.
+     * That is the volume boost past 100%. See `serveFile` for the header.
+     */
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true }
   }
 ]);
 
@@ -589,6 +596,30 @@ function registerIpc(): void {
     if (typeof tmdbId !== 'number' || !Number.isInteger(tmdbId) || tmdbId <= 0) return;
     await shell.openExternal(`https://letterboxd.com/tmdb/${tmdbId}/`);
   });
+  /*
+   * Same shape as the Letterboxd link: ids in, the path looked up here. A
+   * film's file is selected in its folder, and so is an episode's when the
+   * player names one; a show on its own has no single file, so its folder is
+   * selected in the one above.
+   */
+  ipcMain.handle(
+    IPC.revealInFolder,
+    async (_event, itemId: unknown, episodeId: unknown): Promise<boolean> => {
+      if (typeof itemId !== 'string') return false;
+      const item = (await loadLibrary()).items.find((i) => i.id === itemId);
+      if (!item) return false;
+      const episode =
+        typeof episodeId === 'string'
+          ? item.seasons?.flatMap((s) => s.episodes).find((e) => e.id === episodeId)
+          : undefined;
+      const target =
+        episode?.video.path ?? (item.kind === 'series' ? item.folderPath : item.video.path);
+      // Explorer opens nothing for a missing path and says nothing either.
+      if (!(await stat(target).catch(() => null))) return false;
+      shell.showItemInFolder(target);
+      return true;
+    }
+  );
   ipcMain.handle(IPC.updateCheck, async (): Promise<UpdateStatus> => checkForUpdate());
   ipcMain.handle(IPC.updateDownload, async (): Promise<UpdateStatus> => downloadUpdate());
 

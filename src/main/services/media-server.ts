@@ -82,6 +82,17 @@ export function parseRange(header: string | null, size: number): ParsedRange | n
 }
 
 /**
+ * Lets the player fetch media with `crossOrigin`, so Web Audio can read it for
+ * the volume boost. Without it a video requested that way does not merely go
+ * quiet — it fails to load at all, which is why every response carries it,
+ * partial ones included. `*` rather than the page's origin because that is
+ * `null` under file:// and localhost in dev; nothing outside this app's own
+ * windows can reach movie:// to begin with, and what it serves is already
+ * gated by `resolveAllowedPath`.
+ */
+export const MEDIA_CORS_HEADERS = { 'Access-Control-Allow-Origin': '*' } as const;
+
+/**
  * Builds the response for a validated absolute path. Emits 206 with a
  * Content-Range when the client asked for a slice, 200 otherwise.
  */
@@ -104,7 +115,8 @@ export async function serveFile(path: string, rangeHeader: string | null): Promi
       headers: {
         'Content-Type': type,
         'Content-Length': String(size),
-        'Accept-Ranges': 'bytes'
+        'Accept-Ranges': 'bytes',
+        ...MEDIA_CORS_HEADERS
       }
     });
   }
@@ -120,7 +132,8 @@ export async function serveFile(path: string, rangeHeader: string | null): Promi
       'Content-Type': type,
       'Content-Length': String(end - start + 1),
       'Content-Range': `bytes ${start}-${end}/${size}`,
-      'Accept-Ranges': 'bytes'
+      'Accept-Ranges': 'bytes',
+      ...MEDIA_CORS_HEADERS
     }
   });
 }

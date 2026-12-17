@@ -59,6 +59,8 @@ const api: RendererApi = {
 
   getAppVersion: () => ipcRenderer.invoke(IPC.appVersion) as Promise<string>,
   openLetterboxd: (tmdbId) => ipcRenderer.invoke(IPC.openLetterboxd, tmdbId) as Promise<void>,
+  revealInFolder: (itemId, episodeId) =>
+    ipcRenderer.invoke(IPC.revealInFolder, itemId, episodeId) as Promise<boolean>,
   rescanSubtitles: (folderPath) =>
     ipcRenderer.invoke(IPC.subtitleRescan, folderPath) as Promise<SubtitleFile[]>,
   setMovieRoots: (roots) =>

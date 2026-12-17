@@ -47,6 +47,7 @@ export const IPC = {
   updateDownload: 'update:download',
   appVersion: 'app:version',
   openLetterboxd: 'app:open-letterboxd',
+  revealInFolder: 'library:reveal-in-folder',
   discordSet: 'discord:set',
   configSetDiscord: 'config:set-discord',
 
@@ -182,6 +183,14 @@ export interface RendererApi {
    * from a title. Films only; Letterboxd does not catalogue television.
    */
   openLetterboxd(tmdbId: number): Promise<void>;
+  /**
+   * Opens File Explorer at a film's file, selected — or an episode's, given
+   * its id, or else the show's folder. Takes ids, not a path: main looks the
+   * path up in the catalog, so nothing the renderer sends can point Explorer
+   * anywhere else. False when the item or its file is gone, usually a drive
+   * that is not plugged in.
+   */
+  revealInFolder(itemId: string, episodeId?: string): Promise<boolean>;
   /** Manual only — nothing checks on its own. */
   checkForUpdate(): Promise<UpdateStatus>;
   /** Downloads the pending update; it installs on quit. */

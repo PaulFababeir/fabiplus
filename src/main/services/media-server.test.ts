@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { contentTypeFor, parseRange } from './media-server.js';
+import { contentTypeFor, parseRange, serveFile } from './media-server.js';
 
 const SIZE = 1000;
 
@@ -62,5 +65,29 @@ describe('contentTypeFor', () => {
 
   it('falls back for unknown extensions', () => {
     assert.equal(contentTypeFor('D:/Movies/x/notes.xyz'), 'application/octet-stream');
+  });
+});
+
+/*
+ * The player requests films with `crossOrigin` so Web Audio can boost them.
+ * A response missing the header does not play quietly — it does not play.
+ */
+describe('serveFile CORS', () => {
+  it('allows cross-origin reads on whole and partial responses alike', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'media-server-'));
+    const file = join(dir, 'clip.mp4');
+    await writeFile(file, Buffer.alloc(SIZE));
+    try {
+      const whole = await serveFile(file, null);
+      const part = await serveFile(file, 'bytes=0-99');
+      assert.equal(whole.status, 200);
+      assert.equal(part.status, 206);
+      assert.equal(whole.headers.get('Access-Control-Allow-Origin'), '*');
+      assert.equal(part.headers.get('Access-Control-Allow-Origin'), '*');
+      await whole.body?.cancel();
+      await part.body?.cancel();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
