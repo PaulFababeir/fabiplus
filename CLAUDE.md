@@ -11,7 +11,7 @@ everything it returns is cached to disk so the app runs with the network off.
 npm run dev          # electron-vite dev, HMR on the renderer
 npm start            # run the production build
 npm run build        # tsc --build && electron-vite build
-npm test             # 346 tests, node:test via tsx
+npm test             # 347 tests, node:test via tsx
 npm run typecheck    # tsc --build — see below, --noEmit checks nothing here
 npm run preflight    # pre-push gate: every check below, one table, exit 1 = don't push
 npm run scan:report  # print the parse table for every folder, no network
@@ -22,12 +22,17 @@ npm run release      # same, published to GitHub Releases
 Only one instance can run at a time (`requestSingleInstanceLock`). Launching a
 second focuses the first — it will look like nothing happened. Editing anything
 under `src/main/` or `src/preload/` restarts the app; renderer edits hot-reload.
+That restart is the `--watch` on `dev`, and for a long time the script did not
+have it: electron-vite then builds main and preload once at launch and never
+again, while the renderer keeps hot-reloading — so a new IPC call shows up in
+the UI and fails silently against a main process that has no handler for it.
+"Show in folder" did exactly that.
 
 ## Layout
 
 ```
 src/main/          Electron main. Scanner, TMDB provider, matcher, stores.
-                   All 346 tests live here or in shared.
+                   All 347 tests live here or in shared.
 src/preload/       The entire renderer API surface (contextBridge).
 src/renderer/      React UI. No Node access.
 src/shared/        Types, constants, and pure logic both processes need.
@@ -453,6 +458,51 @@ warning printed beside it pointed at other packages entirely. `predev` and
 partial responses, so `media-server.ts` parses Range and streams byte ranges by
 hand. Do not "simplify" this back to `net.fetch`.
 
+**Volume past 100% is Web Audio, and Web Audio needs CORS.** A media
+element's `volume` stops at 1, so the wheel's boost (to 200%) routes the
+`<video>` through a gain node and a limiter. Three things hold it up, and
+removing any one makes it fail in a different way:
+
+- **The video carries `crossOrigin="anonymous"`.** The page is file:// (or
+  localhost in dev) and movie:// is another origin; Chromium feeds a
+  `MediaElementAudioSourceNode` *silence* for cross-origin media without CORS.
+  Measured in a bare Electron: peak 0.000 without, the full signal with.
+- **The scheme is `corsEnabled` and `serveFile` sends
+  `Access-Control-Allow-Origin`.** With `crossOrigin` set and either missing,
+  the film does not play quietly — it does not load at all. Both the 200 and
+  the 206 responses carry it, and `media-server.test.ts` holds that.
+- **The element's own volume is applied before the graph.** So once the graph
+  exists the element sits at 1 and the gain carries the whole level, muting
+  included; leave the element at 0.6 and the gain multiplies against it.
+
+The graph is built the first time boost is asked for, never before — routing
+adds output latency, and a film nobody boosts plays exactly as it always did.
+An element can only ever have one source node, so it then stays until the
+player unmounts. Keys and the slider stop at 100%; only the wheel goes past,
+and scrolling up pauses at 100% for `BOOST_DETENT_MS` so a long flick does not
+land in boost. The wheel leaves alone anything that scrolls itself — the
+episode strip, the details panel, the settings menu.
+
+**A frame nearly the window's shape fills it; nothing else is cropped.**
+A 16:9 file in a maximised window — wider than 16:9 once the taskbar takes its
+height — fitted whole left a thin black bar down each side, which fullscreen
+does not have. `useFillWhenClose` switches the video to `object-fit: cover`
+when that trims no more than 6% of the frame (here 2.5% off the top and
+bottom), and leaves anything further from the window's shape fitted whole.
+It is deliberately **not** detection of baked-in black bars: Project Hail Mary
+is a 3840×2160 file that cuts between a 2.39 picture with 276px of black above
+and below and full-frame IMAX scenes, so a crop learned from one scene cuts the
+top and bottom off the next, or undoes itself mid-film and the picture jumps.
+That was built and measured against the file before being thrown away.
+
+**"No subtitles" and "subtitles off" are different answers.** Subtitles have
+their own button and menu, apart from Settings. Embedded tracks are pulled out
+by ffmpeg after the player opens, so for a moment an empty list means *not
+yet*: `subtitleState` is `looking` until both the embedded scan and the track
+loading have finished, then `none` or `found`. The button, its menu and the
+`V` key each say which — the menu used to offer a lone ticked "Off" for a
+file that had nothing to switch on.
+
 **`<track>` rejects SubRip.** `shared/subtitles.ts` converts. A UTF-8 BOM before
 `WEBVTT` kills the entire file; hours are mandatory; SRT's `X1:` coordinates are
 not valid VTT settings.
@@ -547,6 +597,91 @@ poster choices with it.
 anywhere; **value** imports need runtime resolution, which is why `npm test`
 passes `--tsconfig tsconfig.node.json`.
 
+**Every glyph is Lucide, through `ui/Icon`.** The set was hand-drawn paths
+with a few Lucide ones mixed in, and the two families sat side by side at
+visibly different weights. `Icon` maps a name to a `lucide-react` component, so
+call sites never import from the package and a glyph changes in one place. It
+renders inline SVG — no font, nothing fetched, so the CSP is untouched. Stroke
+is 1.8, not Lucide's 2, to sit with 13px text; play and pause are filled,
+because an outlined play triangle reads as a chevron at small sizes.
+
+**Right-click menus hug their longest item.** `width: max-content` in the
+stylesheet, and `usePointerMenu` measures the result before paint to keep it
+on-screen. Each menu used to carry a `MENU_WIDTH` kept in step with its CSS by
+hand. Labels are kept short for the same reason: the longest one is the width.
+
+**A Continue Watching poster click opens the sidebar; the arrows do not.**
+Clicking a poster stages it and *reveals* it — `useUi.revealItem`, which
+selects, then has the grid centre the card and flag it once the scroll has
+settled: a short lift, and a ripple across the app's dot field from the
+poster. A sidebar opening says nothing about where in a long grid the film
+sits. The pager only moves the stage — paging through the deck should not
+keep replacing the sidebar under you. A click in the grid itself reveals too,
+with `centre` off, so it only scrolls as far as it must.
+
+**The dot field is one canvas behind the content** (`Ripple/RippleField`,
+z-index 5: above the sidebar's backdrop plate, below `.body`), so the rings
+light the page background and the gaps between posters and never draw over
+artwork or text. It is dark and requests no frames until `rippleFrom(el)`
+starts one; ripples are a listener set in `lib/ripple.ts`, not store state,
+because a ripple is an event and the store would re-render the app root for
+pixels React never draws. The origin is measured after the reflow and the
+scroll, from where the card ends up, not where it was clicked. Its lift has
+no 0% or 100% keyframe, so a card clicked while hovered rises from its hover
+position instead of snapping down first. Absent under reduced motion.
+
+Each ripple's rings wobble — four low harmonics with random phases — so no
+two are the same shape and none is a perfect circle. Everything about a dot
+that does not change over a ripple's life (distance, each ring's wobble in
+that direction, glint, falloff) is computed once into typed arrays when it
+starts. Recomputing the angle and sines per dot per frame cost about 15ms a
+frame at this density, the whole budget; precomputed it is about half a
+millisecond. Anything added per dot belongs in `makeWave`, not `intensity`.
+
+The flag waits for the scroll by watching scroll events go quiet, not for
+`scrollend`, which never fires when nothing needed scrolling. `handledReveal`
+starts from whatever is already in the store, so remounting the grid does not
+replay an old flag.
+
+**The sidebar opens by its slot's width, not by moving the panel.**
+`Sidebar` animates a wrapper from 0 to `auto` and pins the panel to its right
+edge, so the panel slides in from the right while the grid narrows in step;
+translating the panel would leave the grid to jump to its new width in one
+frame. `auto` because `--sidebar-width` is a `clamp()` motion cannot
+interpolate. The grid waits `SIDEBAR_SLIDE_MS` before scrolling a card into
+view when the sidebar is opening, because the cards reflow until the slide
+lands. Choosing another film crossfades the panel with a timer and CSS
+transitions, not `AnimatePresence mode="wait"` — that mode holds the old film
+on screen for good if an exit never reports finishing. In the hidden preview
+pane, motion's opacity animations never finish at all (they run on the
+browser's frozen animation clock), so an `AnimatePresence` exit that animates
+opacity never unmounts there; width runs in JavaScript and does.
+
+**The stage is a two-column grid, text then posters.** They were two
+absolutely positioned layers with nothing between them, so on a narrow window
+or with the sidebar open a long title ran underneath the queue. The posters
+keep their size; the *title* gives way. Its font is a share of the text
+column's own width (`9cqi`, the column being an inline-size container), so it
+shrinks when the sidebar or a small window narrows that column. An earlier
+pass shrank the posters with the stage instead, and the queue lost too much.
+
+**Off-screen, the deck moves to the top bar.** An `IntersectionObserver` on the
+stage sets `useUi.continueHidden` once less than a tenth of it shows, and
+`TopBar/ContinueDrawer` grows a "Continue" button beside the kind selector
+that drops down the whole deck — click a row to resume, right-click for the
+stage's own menu (`ContinueWatching/ContinueMenu`, shared so the two cannot
+drift) plus "Show details". It was an info button per row, which left the
+rows lopsided. Every row's text is fixed at the progress bar's width, so the panel is
+one size whatever the deck holds; a title or episode line too long for it
+fades at the edge and scrolls across on hover (`ui/ScrollText`, the cast
+chips' pace, triggered by any `data-scroll-host` ancestor). It exists only while the stage is out of view. Its panel hangs below
+a drag region, so it sets `no-drag` itself or pressing its padding would drag
+the window; the menu does the same. The menu renders beside the panel, never
+inside it: the panel is transformed while it animates, and a transformed
+ancestor becomes the box a fixed element is positioned against. While the menu
+is up the drawer ignores outside presses and Escape, so each steps back one
+layer.
+
 **Icon-only buttons go through `ui/IconButton`.** There were five hand-rolled
 versions — three sizes, two shapes, and three of them changed only the glyph
 colour on hover, which is nearly invisible on a dark surface and read as a dead
@@ -598,7 +733,11 @@ belongs in the component or the divergence starts again.
   begins rather than sitting behind it, both heights coming from
   `--drag-band` so they cannot drift back into overlapping.
 - **motion owns `transform`.** Never also put a CSS `transition` on transform
-  for an animated element — they fight and the movement stutters.
+  for an animated element — they fight and the movement stutters. Nor a static
+  CSS `transform` on one: motion's inline transform replaces it outright. The
+  Continue Watching text block was centred with `translateY(-50%)` that never
+  applied, so it started at the middle and a three-line title ran the Resume
+  button off the card. It is anchored with `bottom` now.
 - **Absolutely-positioned motion cards need explicit z-index awareness.** The
   carousel arrows were unclickable because the cards had z-indexes and the
   arrows did not.
@@ -758,6 +897,11 @@ becoming file-system access.
   bug in the renderer cannot hand `shell.openExternal` an arbitrary target —
   that call will pass anything to the OS. The worst a caller can do is open the
   wrong film. Any future external link should be shaped the same way.
+- **"Show in folder" is shaped the same way.** `library:reveal-in-folder`
+  takes an item id — and, from the player, an episode id — and looks the path
+  up in the catalog, so Explorer can only
+  ever be pointed at a file the library already holds — never at a path the
+  renderer composed.
 - Every path from the renderer goes through `resolveAllowedPath` — `movie://`,
   `subtitleLoad` and `videoColour` alike. It calls `realpath` **before**
   `isInside`, so a symlink inside the library cannot point out of it.
@@ -765,6 +909,10 @@ becoming file-system access.
   can be tested — it is the actual traversal boundary and `index.ts` imports
   `electron`, which no test can load. Its separator check is what stops
   `D:/Movies-private` passing as inside `D:/Movies`.
+- **movie:// answers with `Access-Control-Allow-Origin: *`**, for the volume
+  boost above. `*` because the page's origin is `null` under file://; it
+  widens nothing, since only this app's own windows can reach the scheme and
+  every path is still gated by `resolveAllowedPath`.
 - Cache filenames are SHA-1 digests, so a hostile `remotePath` cannot escape the
   cache directory.
 - **A profile id becomes a filename, so it is validated as one.**
@@ -861,10 +1009,10 @@ films and episodes alike with a right-click to mark watched or remove the entry,
 the series episode list with stills, per-episode resume and a per-episode
 synopsis accordion, a show's poster play button that resumes the right episode,
 next-episode autoplay, the player (seek, external and
-embedded subtitles with `V` cycling, hover scrub preview, ±10s, speed,
+embedded subtitles with `V` cycling and a subtitles button of their own, hover scrub preview, ±10s, speed,
 brightness, on-demand audio conversion, subtitle search and download), the
-player's cast panel and episode drawer, a quick check for new films in the top
-bar, library progress in a corner card that leaves the app usable, hold-to-
+player's cast and crew panel and episode drawer, the film's sidebar open on the way back from the player, Continue Watching in a top-bar drawer
+once the stage scrolls away, a quick check for new films in the top bar, library progress in a corner card that leaves the app usable, hold-to-
 confirm on the irreversible actions, "/" to search, acrylic translucency.
 
 **Known gaps:**
